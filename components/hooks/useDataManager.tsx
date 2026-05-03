@@ -1,10 +1,23 @@
 import { useState, useCallback } from 'react';
 import { toast } from "sonner";
+import {
+  parseCSV,
+  autoMap,
+  normalizeDate,
+  parseCount,
+  type ColumnMapping,
+  type ParsedCSV,
+} from "./csvParser";
 
 export interface DailyMetric {
   date: string;
   metric: string;
   count: number;
+}
+
+export interface PendingImport {
+  parsed: ParsedCSV;
+  suggested: Partial<ColumnMapping>;
 }
 
 export interface FinancialSettings {
@@ -43,6 +56,7 @@ export function useDataManager() {
   const [dailyMetrics, setDailyMetrics] = useState<DailyMetric[]>(defaultMetrics);
   const [financialSettings, setFinancialSettings] = useState<FinancialSettings>(defaultSettings);
   const [isImporting, setIsImporting] = useState(false);
+  const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
 
   // Calcular breakdown de custos baseado nas configurações atuais
   const calculateCostBreakdown = useCallback((): CostBreakdown => {
@@ -67,77 +81,76 @@ export function useDataManager() {
     };
   }, [dailyMetrics, financialSettings]);
 
-  // Importar CSV
+  const applyMapping = useCallback((parsed: ParsedCSV, mapping: ColumnMapping) => {
+    const { dateIndex, countIndex, metricIndex, fixedMetricLabel } = mapping;
+    const newMetrics: DailyMetric[] = [];
+
+    for (const values of parsed.rows) {
+      const rawDate = values[dateIndex];
+      const rawCount = values[countIndex];
+      const date = rawDate ? normalizeDate(rawDate) : null;
+      const count = rawCount != null ? parseCount(rawCount) : null;
+
+      let metric: string | null = null;
+      if (metricIndex != null && metricIndex >= 0) {
+        const direct = values[metricIndex]?.trim();
+        if (direct) metric = direct;
+      }
+      if (!metric && fixedMetricLabel) metric = fixedMetricLabel;
+
+      if (date && metric && count != null && !isNaN(count)) {
+        newMetrics.push({ date, metric, count: Math.round(count) });
+      }
+    }
+
+    if (newMetrics.length === 0) {
+      toast.error("Nenhum registro válido encontrado com o mapeamento informado");
+      return false;
+    }
+
+    setDailyMetrics(newMetrics);
+    setPendingImport(null);
+    toast.success(`${newMetrics.length} registros importados com sucesso!`);
+    return true;
+  }, []);
+
   const importCSV = useCallback(async (file: File) => {
     setIsImporting(true);
-    
     try {
       const text = await file.text();
-      const lines = text.split('\n').filter(line => line.trim());
-      
-      if (lines.length < 2) {
-        throw new Error('CSV deve conter pelo menos cabeçalho e uma linha de dados');
+      const parsed = parseCSV(text);
+
+      if (parsed.rows.length === 0) {
+        throw new Error("CSV não contém linhas de dados");
       }
 
-      const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
-      
-      // Verificar se as colunas necessárias existem
-      const requiredColumns = ['data', 'metrica', 'contagem'];
-      const missingColumns = requiredColumns.filter(col => 
-        !headers.some(h => h.includes(col))
-      );
+      const suggested = autoMap(parsed.headers);
+      const hasAllRequired =
+        suggested.dateIndex != null &&
+        suggested.countIndex != null &&
+        suggested.metricIndex != null;
 
-      if (missingColumns.length > 0) {
-        throw new Error(`Colunas obrigatórias não encontradas: ${missingColumns.join(', ')}`);
+      if (hasAllRequired) {
+        applyMapping(parsed, suggested as ColumnMapping);
+      } else {
+        // Open mapping dialog for the user to confirm/complete columns.
+        setPendingImport({ parsed, suggested });
+        toast.info("Confirme o mapeamento das colunas para concluir a importação");
       }
-
-      // Encontrar índices das colunas
-      const dateIndex = headers.findIndex(h => h.includes('data'));
-      const metricIndex = headers.findIndex(h => h.includes('metrica') || h.includes('métrica'));
-      const countIndex = headers.findIndex(h => h.includes('contagem'));
-
-      // Processar dados
-      const newMetrics: DailyMetric[] = [];
-      
-      for (let i = 1; i < lines.length; i++) {
-        const values = lines[i].split(',').map(v => v.trim());
-        
-        if (values.length >= 3) {
-          const date = values[dateIndex];
-          const metric = values[metricIndex];
-          const count = parseInt(values[countIndex]);
-
-          if (date && metric && !isNaN(count)) {
-            // Normalizar formato da data
-            let normalizedDate = date;
-            if (date.includes('/')) {
-              const [day, month, year] = date.split('/');
-              normalizedDate = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
-            }
-
-            newMetrics.push({
-              date: normalizedDate,
-              metric: metric,
-              count: count
-            });
-          }
-        }
-      }
-
-      if (newMetrics.length === 0) {
-        throw new Error('Nenhum dado válido encontrado no CSV');
-      }
-
-      setDailyMetrics(newMetrics);
-      toast.success(`${newMetrics.length} registros importados com sucesso!`);
-      
     } catch (error) {
-      console.error('Erro ao importar CSV:', error);
-      toast.error(`Erro ao importar CSV: ${error instanceof Error ? error.message : 'Erro desconhecido'}`);
+      console.error("Erro ao importar CSV:", error);
+      toast.error(`Erro ao importar CSV: ${error instanceof Error ? error.message : "Erro desconhecido"}`);
     } finally {
       setIsImporting(false);
     }
-  }, []);
+  }, [applyMapping]);
+
+  const confirmMapping = useCallback((mapping: ColumnMapping) => {
+    if (!pendingImport) return;
+    applyMapping(pendingImport.parsed, mapping);
+  }, [pendingImport, applyMapping]);
+
+  const cancelMapping = useCallback(() => setPendingImport(null), []);
 
   // Atualizar configurações financeiras
   const updateFinancialSettings = useCallback((newSettings: Partial<FinancialSettings>) => {
@@ -157,6 +170,9 @@ export function useDataManager() {
     costBreakdown: calculateCostBreakdown(),
     isImporting,
     importCSV,
+    pendingImport,
+    confirmMapping,
+    cancelMapping,
     updateFinancialSettings,
     resetToDefault
   };

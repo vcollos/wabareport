@@ -201,8 +201,10 @@ export function FinancialSettings({
             ...
           </code>
           <p className="text-xs text-muted-foreground mt-2">
-            * Aceita formato de data: YYYY-MM-DD ou DD/MM/YYYY<br />
-            * Cabeçalhos podem variar (Data/Date, Métrica/Metric, Contagem/Count)
+            * Datas: YYYY-MM-DD, DD/MM/YYYY ou "27 de abr de 2026"<br />
+            * Cabeçalhos: Data/Date, Métrica/Categoria/Tipo, Contagem/Volume/Count<br />
+            * Linhas anteriores ao cabeçalho são ignoradas automaticamente<br />
+            * Se a detecção falhar, um diálogo permite mapear as colunas manualmente
           </p>
         </div>
       </CardContent>

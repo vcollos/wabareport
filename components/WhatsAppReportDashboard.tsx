@@ -9,6 +9,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { usePDFExport } from "./hooks/usePDFExport";
 import { useDataManager } from "./hooks/useDataManager";
 import { FinancialSettings } from "./FinancialSettings";
+import { CSVMappingDialog } from "./CSVMappingDialog";
 import { toast } from "sonner";
 
 export function WhatsAppReportDashboard() {
@@ -22,6 +23,9 @@ export function WhatsAppReportDashboard() {
     costBreakdown,
     isImporting,
     importCSV,
+    pendingImport,
+    confirmMapping,
+    cancelMapping,
     updateFinancialSettings,
     resetToDefault
   } = useDataManager();
@@ -127,6 +131,12 @@ export function WhatsAppReportDashboard() {
         onImportCSV={importCSV}
         onReset={resetToDefault}
         isImporting={isImporting}
+      />
+
+      <CSVMappingDialog
+        pending={pendingImport}
+        onConfirm={confirmMapping}
+        onCancel={cancelMapping}
       />
 
       {/* Cards de Resumo Principal */}
