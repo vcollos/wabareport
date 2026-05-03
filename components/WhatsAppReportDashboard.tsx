@@ -9,7 +9,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { usePDFExport } from "./hooks/usePDFExport";
 import { useDataManager } from "./hooks/useDataManager";
 import { FinancialSettings } from "./FinancialSettings";
-import { toast } from "sonner@2.0.3";
+import { toast } from "sonner";
 
 export function WhatsAppReportDashboard() {
   const [filterPeriod, setFilterPeriod] = useState<string>("all");
